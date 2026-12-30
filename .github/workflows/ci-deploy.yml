@@ -1,0 +1,50 @@
+name: CI & Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+
+      - name: Run unit tests
+        run: nix develop --command bun test
+
+      - name: Build Nix package
+        run: nix build --print-build-logs .#default
+
+      - name: Deploy to nixner
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        env:
+          DEPLOY_HOST: nixner.niveri.dev
+          DEPLOY_HOST_KEY: "nixner.niveri.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA0aIPE4+o4/VWVQKEpa9wLa7cSXHklXstx2E+UoUPks"
+          DEPLOY_SSH_KEY_B64: ${{ secrets.DEPLOY_SSH_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_SSH_KEY_B64}" ]; then
+            echo "DEPLOY_SSH_KEY_B64 secret is not configured" >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_HOST_KEY}" > ~/.ssh/known_hosts
+          printf '%s' "${DEPLOY_SSH_KEY_B64}" | base64 -d > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          STORE_PATH="$(readlink -f result)"
+          export NIX_SSHOPTS="-i ${HOME}/.ssh/id_deploy -o UserKnownHostsFile=${HOME}/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+          nix copy --no-check-sigs --to "ssh-ng://deploy@${DEPLOY_HOST}" "${STORE_PATH}"
+          ssh ${NIX_SSHOPTS} "deploy@${DEPLOY_HOST}" "activate ${STORE_PATH}"

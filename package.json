@@ -1,0 +1,13 @@
+{
+  "name": "ccc-media-stremio-addon",
+  "version": "1.0.0",
+  "description": "Stremio addon for media.ccc.de VoD talks (including 40C3) and streaming.media.ccc.de live streams",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "build": "bun build ./src/index.ts --outdir ./dist --target bun",
+    "test": "bun test"
+  }
+}
