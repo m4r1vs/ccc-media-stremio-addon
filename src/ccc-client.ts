@@ -19,7 +19,17 @@ export const CACHE_TTL = {
   CONFERENCE_DETAIL_MS: 15 * 60 * 1000, // 15 min
   EVENT_DETAIL_MS: 30 * 60 * 1000, // 30 min
   LIVE_STREAMS_MS: 60 * 1000, // 1 min
+  SUBTITLE_CHECK_MS: 30 * 60 * 1000, // 30 min
 } as const;
+
+const CDN_BASE = "https://cdn.media.ccc.de";
+/** Where the subtitles are: published .vtt files, then the .srt files of c3subtitles. */
+const SUBTITLE_STORAGE_BASES = [
+  "https://static.media.ccc.de/media",
+  "https://mirror.selfnet.de/c3subtitles",
+];
+// Stremio waits for the subtitle list, so a slow host must not hold it up.
+const SUBTITLE_CHECK_TIMEOUT_MS = 4_000;
 
 export type FetchLike = (
   input: string | URL | Request,
@@ -185,6 +195,54 @@ export class CccClient {
         }
       },
     );
+  }
+
+  /**
+   * The URL a player can load a subtitle from, or null when it was never uploaded.
+   *
+   * The API's own URL is not enough, for two reasons (both seen in December 2026):
+   * - One of the two frontends of cdn.media.ccc.de sends subtitles to the video
+   *   mirrors, which do not have them. So link the storage host directly, as
+   *   media.ccc.de itself does.
+   * - The API lists files that do not exist, and `state` does not tell which:
+   *   `todo` is missing for 38C3 but a usable machine transcript for most older
+   *   conferences.
+   * Without a clear answer the API's URL stays, so a hiccup never hides a subtitle.
+   */
+  async resolveSubtitleUrl(url: string): Promise<string | null> {
+    if (!url.startsWith(`${CDN_BASE}/`)) return url;
+    const path = url.slice(CDN_BASE.length);
+    try {
+      return await this.cache.getOrFetch(
+        `subtitle:${path}`,
+        CACHE_TTL.SUBTITLE_CHECK_MS,
+        async () => {
+          const statuses = await Promise.all(
+            SUBTITLE_STORAGE_BASES.map((base) => this.headStatus(base + path)),
+          );
+          const found = statuses.findIndex((status) => status >= 200 && status < 300);
+          if (found !== -1) return SUBTITLE_STORAGE_BASES[found]! + path;
+          if (statuses.every((status) => status === 404 || status === 410)) return null;
+          // Thrown so that an unclear answer is not cached.
+          throw new Error(`No clear answer for ${path}: ${statuses.join(", ")}`);
+        },
+      );
+    } catch {
+      return url;
+    }
+  }
+
+  /** The HTTP status of a HEAD request, 0 when there was no answer. */
+  private async headStatus(url: string): Promise<number> {
+    try {
+      const response = await this.fetchFn(url, {
+        method: "HEAD",
+        signal: AbortSignal.timeout(SUBTITLE_CHECK_TIMEOUT_MS),
+      });
+      return response.status;
+    } catch {
+      return 0;
+    }
   }
 
   async getLiveStreams(): Promise<CccLiveConference[]> {

@@ -10,9 +10,17 @@ import {
   FIXTURE_LIVE_STREAMS,
 } from "./fixtures.ts";
 
-function makeMockRouter(liveData: CccLiveConference[] = FIXTURE_LIVE_STREAMS) {
-  const mockFetch = async (input: string | URL | Request): Promise<Response> => {
+function makeMockRouter(
+  liveData: CccLiveConference[] = FIXTURE_LIVE_STREAMS,
+  headFile: (url: string) => Response = () => new Response(null, { status: 503 }),
+) {
+  const mockFetch = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+    if (init?.method === "HEAD") return headFile(url);
 
     if (url.endsWith("/public/conferences/40c3")) {
       return Response.json(FIXTURE_40C3_CONFERENCE);
@@ -177,6 +185,37 @@ describe("HTTP router & Stremio protocol endpoints", () => {
     const subData = (await subRes.json()) as { subtitles: Array<{ lang: string; url: string }> };
     expect(subData.subtitles).toHaveLength(2);
     expect(subData.subtitles[0]?.lang).toBe("eng");
+  });
+
+  async function subtitleUrls(headFile: (url: string) => Response): Promise<string[]> {
+    const handle = makeMockRouter(FIXTURE_LIVE_STREAMS, headFile);
+    const id = encodeURIComponent(`ccc:event:${FIXTURE_EVENT_FIREFOX.guid}`);
+    const res = await handle(new Request(`http://localhost:7000/subtitles/movie/${id}.json`));
+    const data = (await res.json()) as { subtitles: Array<{ url: string }> };
+    return data.subtitles.map((s) => s.url);
+  }
+
+  test("GET /subtitles links the storage host that has the file and drops missing files", async () => {
+    const only = (existing: string) => (url: string) =>
+      new Response(null, { status: url === existing ? 200 : 404 });
+
+    const vtt = "https://static.media.ccc.de/media/congress/2026/74023aea-eng.vtt";
+    expect(await subtitleUrls(only(vtt))).toEqual([vtt]);
+    const mirrored = "https://mirror.selfnet.de/c3subtitles/congress/2026/74023aea-deu.vtt";
+    expect(await subtitleUrls(only(mirrored))).toEqual([mirrored]);
+  });
+
+  test("GET /subtitles keeps the API's URLs when the check gives no clear answer", async () => {
+    const listed = [
+      "https://cdn.media.ccc.de/congress/2026/74023aea-eng.vtt",
+      "https://cdn.media.ccc.de/congress/2026/74023aea-deu.vtt",
+    ];
+    expect(await subtitleUrls(() => new Response(null, { status: 503 }))).toEqual(listed);
+    expect(
+      await subtitleUrls(() => {
+        throw new Error("timed out");
+      }),
+    ).toEqual(listed);
   });
 
   test("GET /meta/series/ccc:conf:40c3.json returns conference episodes", async () => {

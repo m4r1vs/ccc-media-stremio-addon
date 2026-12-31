@@ -214,6 +214,13 @@ export class AddonHandlers {
     const guid = id.slice("ccc:event:".length);
     const event = await this.client.getEvent(guid);
     if (!event) return { subtitles: [] };
-    return { subtitles: extractSubtitles(event) };
+    const listed = extractSubtitles(event);
+    const urls = await Promise.all(listed.map((s) => this.client.resolveSubtitleUrl(s.url)));
+    return {
+      subtitles: listed.flatMap((subtitle, i) => {
+        const url = urls[i];
+        return url ? [{ ...subtitle, url }] : [];
+      }),
+    };
   }
 }

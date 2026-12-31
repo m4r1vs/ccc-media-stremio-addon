@@ -8,7 +8,7 @@ A zero-dependency Bun + TypeScript Stremio addon for watching [media.ccc.de](htt
 - **CCC Recent & Popular Talks (`ccc-recent`, `ccc-popular`)**: Latest and most popular talks across `media.ccc.de`, with global upstream search on `ccc-recent`.
 - **CCC Conferences (`ccc-conferences`)**: All CCC conferences sorted newest-first as Stremio series, with talks organized by `Day N` seasons in chronological episode order.
 - **CCC Live Streams (`ccc-live`)**: Live conference rooms from `streaming.media.ccc.de/streams/v2.json` with HLS/DASH/WebM/audio streams and current/next talk info (returns empty gracefully when no conference is live).
-- **Ranked Direct HTTPS Streams & Subtitles**: Prefers `1080p H.264 MP4` (original language first), followed by `1080p AV1/VP9 WebM`, SD video, and audio-only fallbacks; automatically serves `.vtt`/`.srt` subtitles when published.
+- **Ranked Direct HTTPS Streams & Subtitles**: Prefers `1080p H.264 MP4` (original language first), followed by `1080p AV1/VP9 WebM`, SD video, and audio-only fallbacks; automatically serves `.vtt`/`.srt` subtitles, linked straight from their storage host and without those that the API lists but were never uploaded.
 - **In-memory SWR Cache**: TTL cache with stale-while-revalidate and in-flight deduplication.
 - **Unix Socket & TCP Support**: Binds `SOCKET_PATH` (for NixOS `bun-sites` / Nginx reverse proxy) or falls back to `HOSTNAME` (default `127.0.0.1`) + `PORT` (default `7000`).
 
